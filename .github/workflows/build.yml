@@ -1,0 +1,54 @@
+name: Build mod
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get preloader headers
+        run: git clone --depth 1 https://github.com/LiteLDev/preloader-android third_party/preloader-android
+
+      - name: Configure
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          echo "Using NDK at $NDK"
+          cmake -S . -B build \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build -j4
+
+      - name: Package .levipack
+        run: |
+          mkdir -p dist/client-mod
+          cp manifest.json dist/client-mod/
+          cp build/out/libclient_mod.so dist/client-mod/
+          cd dist/client-mod && zip -r ../ClientMod.levipack . && cd ../..
+          cp build/out/libclient_mod.so dist/libclient_mod.so
+          ls -l dist dist/client-mod
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClientMod
+          path: |
+            dist/ClientMod.levipack
+            dist/libclient_mod.so
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "mod-${{ github.run_number }}" dist/ClientMod.levipack dist/libclient_mod.so \
+            --repo "${{ github.repository }}" --title "Client Mod ${{ github.run_number }}" --notes "Automatic build"
